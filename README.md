@@ -36,7 +36,11 @@
 1. 安装 JDK 11 及以上（本机环境为 JDK 21，已验证）、Maven 3.8+、MySQL 8。**Tomcat 9 已内嵌在应用中，无需单独安装，也不需要使用 WAR 部署。**
 2. 初始化数据库：
    - 先创建数据库：`CREATE DATABASE tax_system DEFAULT CHARACTER SET utf8mb4;`
-   - 再依次执行 `sql` 目录下的 4 个脚本：`sys_taxpayer.sql`、`sys_user.sql`、`biz_declaration.sql`、`biz_audit_record.sql`；
+   - 再依次执行 `sql` 目录下的 4 个脚本（共 4 个，含 `sys_user.sql`）：
+    1. `sys_taxpayer.sql`：创建纳税人表；
+    2. `sys_user.sql`：创建用户表 `sys_user`，初始化 `admin`（管理员）、`auditor`（审核员）、`user`（纳税人）3 个账号，密码均为 `123456`，其中 `user` 关联纳税人 `ID=1`；
+    3. `biz_declaration.sql`：创建申报业务表；
+    4. `biz_audit_record.sql`：创建审核记录表。
    - 命令行方式示例：`mysql -uroot -p tax_system < sql/sys_taxpayer.sql`
    - `sys_user.sql` 会初始化 3 个账号：`admin`（管理员）、`auditor`（审核员）、`user`（纳税人），密码均为 `123456`。其中 `user` 账号关联纳税人 ID=1，新建数据库后由管理员新增的第一条纳税人记录即为 id=1。
 3. 修改 `src/main/resources/application.yml` 中的数据库连接配置（地址、端口、库名、用户名、密码）。密码支持通过环境变量 `DB_PASSWORD` 覆盖（默认值为 `root`），部署时无需修改源码。
