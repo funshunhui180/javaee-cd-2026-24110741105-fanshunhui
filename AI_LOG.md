@@ -14,10 +14,10 @@
 | 阶段 | 使用工具 | 用途 | 采纳内容 | 人工核对、修改与拒绝说明 |
 | --- | --- | --- | --- | --- |
 | 实验四 | AI 编程助手（DeepSeek Harness） | 用户实体列表与新增功能的初始 MVP | 分层代码骨架、页面表单结构 | 逐行核对；AI 建议升级 Spring Boot 3.2 + Jakarta EE 10、使用 `spring-boot-starter-web` 3.x 与 MyBatis-Plus boot3 starter，因会引入 `jakarta.servlet.*` 与 Tomcat 10，与课程基线冲突，已拒绝；最终锁定 Spring Boot 2.7.18 + `javax` |
-| 实验五 | AI 编程助手（DeepSeek Harness） | 个人项目核心业务闭环、部署 | 采纳用环境变量 `DB_PASSWORD` 外置数据库密码；采纳端口冲突时修改 `server.port` 的排查思路 | 本地验证通过；拒绝 AI 建议升级 Spring Boot 3 + Tomcat 10（强制 `jakarta.*`） |
+| 实验五 | AI 编程助手（DeepSeek Harness） | 个人项目核心业务闭环、部署 | 采纳用环境变量 `DB_PASSWORD` 外置数据库密码；采纳将 `server.port` 从 8080 调整为 8081（本机 8080 被旧实例占用，`application.yml` 已注明） | 本地验证通过；拒绝 AI 建议升级 Spring Boot 3 + Tomcat 10（强制 `jakarta.*`） |
 | 实验六 | AI 编程助手（DeepSeek Harness） | 搭档项目环境问题排查（非业务代码） | 设置 `CATALINA_HOME`、清理重复的代理环境变量 | 本机执行验证有效后采纳，不涉及业务代码与依赖 |
-| 实验七 | AI 编程助手（DeepSeek Harness） | 个人项目部署加固 | 可执行 jar + 内嵌 Tomcat 9.0.83 启动；显式配置 `server.port: 8081`、`context-path: /`；`DB_PASSWORD` 覆盖默认密码 | 启动日志显示 `Tomcat started on port(s): 8081` 与 `Started TaxSystemApplication`，并用独立的 `curl -I http://localhost:8081/login` 验证返回 200；两条建议均与 Java EE 8 / javax 基线一致 |
-| 实验八 | AI 编程助手（DeepSeek Harness） | 仓库说明与实际项目一致性核对 | 修正 README 中的部署方式（内嵌 Tomcat 9，无需外置 Tomcat/WAR）、JDK 版本说明与 docs 内容描述；修正 `sql/sys_taxpayer.sql` 中与实体类不一致的列名 | 逐项对照 `pom.xml`、Java 源码与数据库表结构核对；其余内容由本人确认 |
+| 实验七 | AI 编程助手（DeepSeek Harness） | 个人项目部署加固 | 可执行 jar + 内嵌 Tomcat 9.0.83 启动；显式配置 `server.port: 8081`、`context-path: /`；`DB_PASSWORD` 覆盖默认密码 | 启动日志显示 `Tomcat started on port(s): 8081` 与 `Started TaxSystemApplication`，访问 `http://localhost:8081/login` 返回 200；两条建议均与 Java EE 8 / javax 基线一致 |
+| 实验八 | AI 编程助手（DeepSeek Harness） | 仓库说明、文档与最终提交核对 | 修正 README 中的部署方式（内嵌 Tomcat 9，无需外置 Tomcat/WAR）、JDK 版本说明与 docs 内容描述；修正 `sql/sys_taxpayer.sql` 中与实体类不一致的列名；补充接口清单 9.4 登录路由核对说明 | 逐项对照 `pom.xml`、Java 源码与数据库表结构核对；构建、启动、登录、权限与分页验证见第六节；二轮评语整改见第七节 |
 
 ## 三、AI 建议与技术基线冲突记录
 
@@ -37,3 +37,23 @@
 
 - 实验一至三未使用 AI 编程助手。
 - 详细过程与验证截图见 `8个实验报告` 目录下对应报告。
+
+## 六、部署验证记录（实验七、八复验，2026-12-30）
+
+- **构建**：在项目根目录执行 `mvn -q -DskipTests package`，命令无错误输出，生成 `target/tax-system-0.0.1-SNAPSHOT.jar`。
+- **启动**：执行 `java -jar target/tax-system-0.0.1-SNAPSHOT.jar`，日志出现 `Tomcat initialized with port(s): 8081 (http)`、`Tomcat started on port(s): 8081 (http) with context path ''`、`Started TaxSystemApplication`。
+- **启动验证方式**：访问 `http://localhost:8081/login` 返回 HTTP 200（并以 `curl -I` 核对，`Content-Type: text/html;charset=UTF-8`）。**未新增健康检查接口**，未使用其他探活接口。
+- **登录验证**：使用 `admin/123456`、`auditor/123456`、`user/123456` 调用 `POST /doLogin`，均返回 302 并进入各自默认页面（管理员 → `/taxpayer/list`，审核员/纳税人 → `/declaration/list`）。
+- **权限验证**：未登录访问 `/` 返回 302 → `/login`；管理员访问 `/taxpayer/list`、`/declaration/list` 均 200；审核员访问 `/taxpayer/list`、`/declaration/add` 均 403，访问 `/declaration/list` 为 200；纳税人访问 `/taxpayer/list`、`/declaration/edit/1`、`/declaration/approve/1` 均 403，访问 `/declaration/list`、`/declaration/add` 为 200。
+- **分页验证**：管理员 `/taxpayer/list?pageNum=1&pageSize=2` 与第 2 页均返回 2 行（总 4 条），`/declaration/list?pageNum=1&pageSize=2` 返回 2 行（总 4 条）；纳税人 `/declaration/list` 仅统计其所属企业（`taxpayer_id=1`，共 3 条），第 1 页 2 行、第 2 页 1 行。
+- **截图**：`docs/ui-preview` 现有 14 张，未新增或伪造图片；待补清单见 README「界面截图与待补清单」。
+
+## 七、二轮评语整改记录（2026-12-30）
+
+- **SQL 数量核对**：`sql/` 仅有 `sys_taxpayer.sql`、`sys_user.sql`、`biz_declaration.sql`、`biz_audit_record.sql` 共 4 个脚本，未新增第 5 个脚本；README 写清 4 个脚本的执行顺序与 `sys_user.sql` 的初始化数据作用。
+- **登录接口核对**：`LoginController` 实际为 `GET /login`（`loginPage()`）与 `POST /doLogin`（`doLogin(...)`），不存在 `/login/submit`；未改动登录接口路径，只在 `docs/接口清单.md` 第九章增加 9.4 登录接口核对说明。
+- **演示数据脚本**：未创建 `src/main/resources/static/js/init-demo-data.js`，未使用前端 JS 初始化数据库，也未在 JS 中存放密码。
+- **权限核对**：`RoleInterceptor` 的方法级 `@RequireRoles` 优先、无方法级时回退到类级注解；`TaxpayerController` 已是类级 `@RequireRoles({ADMIN})`，方法内没有重复的 `if(role != ADMIN)`，无需再改代码；实测审核员/纳税人访问 `/taxpayer/**` 均返回 403。
+- **分页统一**：`TaxpayerController.list`、`DeclarationController.list` 使用 `@RequestParam pageNum/pageSize`，`Page` 对象已在 `TaxpayerServiceImpl.pageTaxpayers`、`DeclarationServiceImpl.pageDeclarations` 中创建，Controller 不再直接 `new Page<>(...)`。
+- **Mermaid 检查**：`docs/架构设计说明书.md` 共 3 个 `mermaid` 代码块：第一章流程图 8 个 `subgraph`/8 个 `end`，第五章 `sequenceDiagram` 2 个 `alt`/2 个 `end`，第八章流程图 2 个 `subgraph`/2 个 `end`；3 个代码块均以 ``` 闭合。**第五章有 mermaid（sequenceDiagram），不是“第五章无 mermaid”的情形**。README 新增的“申报单状态流转” `stateDiagram-v2` 代码块也已闭合。
+- **文档同步**：更新 `docs/架构设计说明书.md` 的 Service 分页方法、请求链路时序图、`sql/sys_taxpayer.sql` 已提交到 `main`（`ce87d1c`）；更新 `docs/数据库设计说明书.md` 的 D-01 状态；更新 `docs/接口清单.md` 的分页调用方式与 9.4 登录接口核对说明。

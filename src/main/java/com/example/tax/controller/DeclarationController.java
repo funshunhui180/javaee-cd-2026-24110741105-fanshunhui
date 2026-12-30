@@ -2,7 +2,6 @@ package com.example.tax.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.tax.annotation.RequireRoles;
 import com.example.tax.common.DataScopeSupport;
 import com.example.tax.common.RbacView;
@@ -88,7 +87,7 @@ public class DeclarationController {
         }
         wrapper.orderByDesc(Declaration::getCreateTime);
 
-        IPage<Declaration> page = declarationService.page(new Page<>(pageNum, pageSize), wrapper);
+        IPage<Declaration> page = declarationService.pageDeclarations(pageNum, pageSize, wrapper);
         fillCompanyName(page.getRecords());
 
         // 列表顶部概览：统计范围必须与列表的数据权限保持一致

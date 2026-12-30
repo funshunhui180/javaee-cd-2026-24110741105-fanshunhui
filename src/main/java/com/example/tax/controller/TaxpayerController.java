@@ -2,7 +2,6 @@ package com.example.tax.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.tax.annotation.RequireRoles;
 import com.example.tax.common.RoleConstants;
 import com.example.tax.entity.Taxpayer;
@@ -52,7 +51,7 @@ public class TaxpayerController {
         }
         wrapper.orderByDesc(Taxpayer::getCreateTime);
 
-        IPage<Taxpayer> page = taxpayerService.page(new Page<>(pageNum, pageSize), wrapper);
+        IPage<Taxpayer> page = taxpayerService.pageTaxpayers(pageNum, pageSize, wrapper);
 
         model.addAttribute("page", page);
         model.addAttribute("companyName", companyName);
