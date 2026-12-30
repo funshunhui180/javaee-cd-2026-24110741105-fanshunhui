@@ -28,8 +28,9 @@
 
 - 纳税人管理：纳税人信息的新增、编辑、删除、列表查询（管理员）
 - 申报管理：申报单填写、编辑、删除、列表查询（管理员 / 审核员 / 纳税人；审核员查看全局并审核，纳税人仅能查看本企业数据，编辑与删除仅管理员）
-- 申报审核：审核通过 / 驳回并记录审核意见，审核记录留痕（审核员；后端管理员也可调用审核接口，页面审核入口仅审核员显示）
+- 申报审核：审核通过 / 驳回并记录审核意见，审核记录留痕（审核员；后端管理员也可调用审核接口，页面审核入口仅审核员显示）；状态机只允许待审核（`status=0`）被审核
 - 登录与权限：基于 Session 的登录拦截，`@RequireRoles` 注解与 URL 规则的角色权限控制（管理员 / 审核员 / 纳税人）
+- 表单校验：纳税人识别号前端 `pattern` 与后端 `@Valid` + `@Pattern` 双重校验；兼容 15 位数字与 18 位统一社会信用代码，非法输入返回表单错误提示而不是 500
 
 ## 角色权限与越权测试
 
@@ -39,7 +40,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | 未登录 | 302 → `/login` | 302 → `/login` | 302 → `/login` | 302 → `/login` | 302 → `/login` | 302 → `/login` |
 | 管理员（0） | 全局统计 | 允许（`TaxpayerController` 类级 `@RequireRoles(ADMIN)` + URL 规则兜底） | 全局数据 | 允许 | 允许 | 后端允许；页面审核按钮仅对审核员显示（现状见 `docs/接口清单.md` 9.3 I-01） |
-| 审核员（1） | 全局申报统计（不展示纳税人总数） | 403 | 全局数据 | 403 | 403 | 允许 |
+| 审核员（1） | 全局申报统计（不展示纳税人总数） | 403 | 全局数据（含所有状态，可筛选；审核仅限 `status=0`） | 403 | 403 | 允许（状态机只允许待审核） |
 | 纳税人（2） | 仅本企业 | 403 | 仅本企业 | 允许；`taxpayerId` 强制取自 Session | 403 | 403 |
 
 **纳税人数据隔离规则**：
@@ -47,6 +48,10 @@
 - `DeclarationController.newScopedWrapper` 在申报列表和顶部统计中强制附加 `taxpayer_id = Session 中 loginUser.taxpayerId`；
 - 未绑定纳税人（`taxpayerId == null`）时，查询条件应用为 `1 = 0`，返回空数据，不回落到全局查询；
 - 填写申报页（`GET /declaration/add`）在纳税人未绑定纳税人或关联纳税人档案不存在时抛出 `ForbiddenException`，返回 403；`/declaration/save` 提交时会用 Session 中的 `taxpayerId` 覆盖表单传入值，防止修改表单进行横向越权。
+
+**数据范围实现口径（答辩说明）**：`DataScopeSupport` 只有 `label(...)` 方法，用于生成页面上的数据范围文案；仓库中**不存在** `filterByTaxpayer` 方法。真正的数据过滤在 `DeclarationController.newScopedWrapper` 中完成，列表查询和顶部统计共用同一个 wrapper，避免口径不一致：纳税人强制 `taxpayer_id = Session.taxpayerId`；管理员、审核员不附加 `taxpayer_id` 条件（审核员看全局、包含待审核与历史审核状态；但审核动作由状态机限制为仅待审核可执行）；未绑定纳税人的纳税人账号使用 `1 = 0` 查询，因此看不到数据。
+
+**权限注解与数据隔离的区别**：`@RequireRoles` 控制“能不能访问这个接口”（越权返回 403）；`newScopedWrapper` 控制“能看到哪些行”（纳税人只看本企业，管理员/审核员看全局）。`/declaration/list` 属于后者，不能简单加 `@RequireRoles(ADMIN)`，否则审核员和纳税人无法访问列表。
 
 **越权预期响应（以实际代码为准）**：
 
@@ -85,13 +90,13 @@ stateDiagram-v2
     REJECTED --> [*]: 管理员逻辑删除（deleted=1）
     PENDING --> [*]: 管理员逻辑删除（deleted=1）
 
-    note right of APPROVED
-        当前实现未校验原状态；
-        重复审核会覆盖状态并追加审核记录
+    note right of REJECTED
+        已通过/已驳回为终态，不能直接再次审核；
+        被驳回后由纳税人重新提交新的申报单（新记录 status=0）后才能再审核
     end note
 ```
 
-> 说明：编辑申报单（`/declaration/update`）不改变 `status`；`approve`、`reject`、`audit` 会更新 `biz_declaration.status` 并向 `biz_audit_record` 写入一条记录。当前代码没有“已审核不可再审”的状态机校验，重复调用审核接口会覆盖状态并新增记录，此处按现状标注。
+> 说明：状态机校验在 `DeclarationServiceImpl.audit(...)` 中实现（方法带 `@Transactional(rollbackFor = Exception.class)`），状态更新与 `biz_audit_record` 写入在同一事务内完成。`approve`/`reject`/`audit` 只允许 `status=0`（待审核）的申报单；已通过或已驳回的申报单再次审核会被拒绝，Controller 重定向回列表并显示明确提示，不会返回 500。编辑申报单（`/declaration/update`）明确保留原 `status`，不能通过编辑绕过状态机。被驳回后，纳税人重新填写并通过 `/declaration/save` 提交新的申报单（生成新的 `status=0` 记录）即可再次进入审核。
 
 ## 界面截图与待补清单
 

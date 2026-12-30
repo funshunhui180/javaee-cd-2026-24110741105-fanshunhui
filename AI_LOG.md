@@ -57,3 +57,16 @@
 - **分页统一**：`TaxpayerController.list`、`DeclarationController.list` 使用 `@RequestParam pageNum/pageSize`，`Page` 对象已在 `TaxpayerServiceImpl.pageTaxpayers`、`DeclarationServiceImpl.pageDeclarations` 中创建，Controller 不再直接 `new Page<>(...)`。
 - **Mermaid 检查**：`docs/架构设计说明书.md` 共 3 个 `mermaid` 代码块：第一章流程图 8 个 `subgraph`/8 个 `end`，第五章 `sequenceDiagram` 2 个 `alt`/2 个 `end`，第八章流程图 2 个 `subgraph`/2 个 `end`；3 个代码块均以 ``` 闭合。**第五章有 mermaid（sequenceDiagram），不是“第五章无 mermaid”的情形**。README 新增的“申报单状态流转” `stateDiagram-v2` 代码块也已闭合。
 - **文档同步**：更新 `docs/架构设计说明书.md` 的 Service 分页方法、请求链路时序图、`sql/sys_taxpayer.sql` 已提交到 `main`（`ce87d1c`）；更新 `docs/数据库设计说明书.md` 的 D-01 状态；更新 `docs/接口清单.md` 的分页调用方式与 9.4 登录接口核对说明。
+
+## 八、第三轮评语整改与实测（2026-12-30）
+
+- **误判核对（未盲改）**：
+  - `docs/架构设计说明书.md` 第五章实际为 `sequenceDiagram`（2 个 `alt`/2 个 `end`），并非 subgraph 视图层；全文 3 个 mermaid 代码块闭合检查：第一章流程图 8 个 `subgraph`/8 个 `end`、第五章 2 个 `alt`/2 个 `end`、第八章 2 个 `subgraph`/2 个 `end`，3 个代码块均以 ``` 闭合，未新增多余 `end`。
+  - `LoginController` 实际为 `GET /login`、`POST /doLogin`、`GET /logout`，代码中不存在 `/login/submit`；未改登录路径、未改 `docs/接口清单.md` 第 3 章，第 9.4 节保留并补充实测：`GET /login` 200、`POST /doLogin` 302、登录后 `GET/POST /login/submit` 均 404。
+  - 仓库中不存在 `src/main/resources/templates/taxpayer/form.html`、`declaration/approve-result.html`、`DataScopeSupport.filterByTaxpayer`；实际模板为 `taxpayer/edit.html`，`approve` 返回 `redirect:/declaration/list`（没有 approve-result 视图模型需要对接），实际数据过滤在 `DeclarationController.newScopedWrapper`（`DataScopeSupport` 只提供 `label(...)`）。未伪造文件或方法。
+  - 现有 4 条纳税人税号的库内实际值均为 18 位统一社会信用代码（如 `91330100MA2B3C4D5G`），并非 15 位数字，模板中也没有 15 位正则；为避免所有既有纳税人档案无法编辑保存，最终规则为“15 位数字或 18 位统一社会信用代码”，14 位、16 位及含字母的非法输入仍拒绝。
+- **状态机**：`DeclarationServiceImpl.audit` 在 Service 层校验仅 `status=0` 可审核，状态更新与审核记录写入在同一 `@Transactional` 事务内；Controller 的 approve/reject/audit 只负责转发。实测（临时数据，已清理）：待审核申报单经 `/declaration/audit?result=2` 驳回成功（status=2，审核记录 1 条）；随后 `/declaration/approve/{id}` 被拒绝（status 仍 2、审核记录仍 1 条，flash 提示“审核失败……重新提交”）；纳税人重新提交新申报单后 `/declaration/approve/{id}` 成功（status=1、审核记录 1 条），再 `/declaration/reject/{id}` 被拒绝（status 仍 1、审核记录仍 1 条）。
+- **税号校验**：`Taxpayer.taxpayerIdentifyNo` 增加 `@NotBlank` + `@Pattern`，`TaxpayerController.save` 使用 `@Valid` + `BindingResult`，前端 `taxpayer/edit.html` 加入同名 `pattern`。实测：提交 14 位、16 位、含字母的非法税号均返回 HTTP 200 表单页并显示“纳税人识别号必须为15位数字或18位统一社会信用代码”，数据库无新增；15 位 `999999999999999` 新增成功（302）；用非法 14 位税号更新同一记录被拒（200），改为 18 位既有格式更新成功（302）；测试档案已删除。
+- **权限与数据范围**：`TaxpayerController` 类级 `@RequireRoles({ADMIN})`，方法内没有重复 `if(role != ADMIN)`；`DeclarationController.newScopedWrapper` 是数据隔离而非接口权限，因此未给 `/declaration/list` 加 `@RequireRoles(ADMIN)`。实测：未登录访问 `/` 为 302 → `/login`；管理员、审核员访问 `/declaration/list` 均 200 且为全局数据（各 4 条），纳税人访问 200 但仅本企业（3 条，页面文案“仅本企业”）；审核员、纳税人访问 `/taxpayer/list` 均 403；审核员访问 `/declaration/add` 403；纳税人访问 `/declaration/edit/1` 403。
+- **分页**：管理员 `/taxpayer/list?pageNum=1&pageSize=2` 返回 2 行/共 4 条/第 1/2 页，第 2 页 2 行；管理员、审核员 `/declaration/list?pageNum=1&pageSize=2` 返回 2 行/共 4 条；纳税人 `/declaration/list?pageNum=1&pageSize=2` 共 3 条、第 1 页 2 行、第 2 页 1 行；SQL 日志可见 `LIMIT ?` / `LIMIT ?,?`，参数为 2。
+- **构建与单测**：`mvn -q test` 通过 16 个测试（`DeclarationServiceImplTest` 6、`TaxpayerValidationTest` 7、`TaxpayerControllerTest` 3）；`mvn -q -DskipTests package` 退出码 0；启动日志为 Spring Boot 2.7.18 / Spring 5.3.31 / Tomcat 9.0.83，端口 8081。本轮**未新增健康检查接口**；**未重新处理端口冲突**（沿用 `application.yml` 中既有 `server.port: 8081`）。
