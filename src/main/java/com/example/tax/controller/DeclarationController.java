@@ -4,20 +4,19 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.example.tax.annotation.RequireRoles;
 import com.example.tax.common.DataScopeSupport;
+import com.example.tax.common.DeclarationStatus;
 import com.example.tax.common.RbacView;
 import com.example.tax.common.RoleConstants;
-import com.example.tax.entity.AuditRecord;
 import com.example.tax.entity.Declaration;
 import com.example.tax.entity.Taxpayer;
 import com.example.tax.entity.User;
 import com.example.tax.exception.ForbiddenException;
 import com.example.tax.interceptor.LoginInterceptor;
-import com.example.tax.service.AuditRecordService;
+import com.example.tax.service.DeclarationAuditResult;
 import com.example.tax.service.DeclarationService;
 import com.example.tax.service.TaxpayerService;
 import javax.servlet.http.HttpSession;
 import org.springframework.stereotype.Controller;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ui.Model;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,7 +27,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -38,26 +36,16 @@ import java.util.stream.Collectors;
 @RequestMapping("/declaration")
 public class DeclarationController {
 
-    /** 状态常量：待审核 */
-    private static final int STATUS_PENDING = 0;
-    /** 状态常量：已通过 */
-    private static final int STATUS_APPROVED = 1;
-    /** 状态常量：已驳回 */
-    private static final int STATUS_REJECTED = 2;
-
     /** 审核人(未接入登录，先用固定值) */
     private static final String AUDITOR = "admin";
 
     private final DeclarationService declarationService;
     private final TaxpayerService taxpayerService;
-    private final AuditRecordService auditRecordService;
 
     public DeclarationController(DeclarationService declarationService,
-                                 TaxpayerService taxpayerService,
-                                 AuditRecordService auditRecordService) {
+                                 TaxpayerService taxpayerService) {
         this.declarationService = declarationService;
         this.taxpayerService = taxpayerService;
-        this.auditRecordService = auditRecordService;
     }
 
     /**
@@ -92,9 +80,9 @@ public class DeclarationController {
 
         // 列表顶部概览：统计范围必须与列表的数据权限保持一致
         long totalCount = countDeclarations(role, ownTaxpayerId, null);
-        long pendingCount = countDeclarations(role, ownTaxpayerId, STATUS_PENDING);
-        long approvedCount = countDeclarations(role, ownTaxpayerId, STATUS_APPROVED);
-        long rejectedCount = countDeclarations(role, ownTaxpayerId, STATUS_REJECTED);
+        long pendingCount = countDeclarations(role, ownTaxpayerId, DeclarationStatus.PENDING);
+        long approvedCount = countDeclarations(role, ownTaxpayerId, DeclarationStatus.APPROVED);
+        long rejectedCount = countDeclarations(role, ownTaxpayerId, DeclarationStatus.REJECTED);
 
         model.addAttribute("page", page);
         model.addAttribute("taxType", taxType);
@@ -121,7 +109,7 @@ public class DeclarationController {
         int role = roleOf(loginUser);
 
         Declaration declaration = new Declaration();
-        declaration.setStatus(STATUS_PENDING);
+        declaration.setStatus(DeclarationStatus.PENDING);
 
         boolean taxpayerLocked = role == RoleConstants.TAXPAYER;
         List<Taxpayer> taxpayers;
@@ -186,7 +174,7 @@ public class DeclarationController {
         }
 
         declaration.setId(null);
-        declaration.setStatus(STATUS_PENDING);
+        declaration.setStatus(DeclarationStatus.PENDING);
         declarationService.save(declaration);
         redirectAttributes.addFlashAttribute("msg", "申报提交成功，等待审核");
         return "redirect:/declaration/list";
@@ -199,6 +187,17 @@ public class DeclarationController {
     @PostMapping("/update")
     public String update(@ModelAttribute("declaration") Declaration declaration,
                          RedirectAttributes redirectAttributes) {
+        if (declaration.getId() == null) {
+            redirectAttributes.addFlashAttribute("msg", "申报单不存在或已删除");
+            return "redirect:/declaration/list";
+        }
+        Declaration existing = declarationService.getById(declaration.getId());
+        if (existing == null) {
+            redirectAttributes.addFlashAttribute("msg", "申报单不存在或已删除");
+            return "redirect:/declaration/list";
+        }
+        // 编辑保存不得改变审核状态：状态只能通过 Service 的状态机审核流转
+        declaration.setStatus(existing.getStatus());
         declarationService.updateById(declaration);
         redirectAttributes.addFlashAttribute("msg", "申报更新成功");
         return "redirect:/declaration/list";
@@ -216,54 +215,49 @@ public class DeclarationController {
     }
 
     /**
-     * 审核通过：更新申报状态并写入审核记录。
+     * 审核通过：只允许待审核(status=0)的申报单；状态机校验与审核记录写入在 Service 事务内完成。
      */
     @RequireRoles({RoleConstants.ADMIN, RoleConstants.AUDITOR})
-    @Transactional(rollbackFor = Exception.class)
     @GetMapping("/approve/{id}")
     public String approve(@PathVariable Long id,
                           @RequestParam(required = false) String auditRemark,
                           RedirectAttributes redirectAttributes) {
-        updateStatus(id, STATUS_APPROVED);
-        recordAudit(id, AuditResult.PASSED, auditRemark);
-        redirectAttributes.addFlashAttribute("msg", "审核通过");
-        return "redirect:/declaration/list";
+        return auditAndRedirect(id, DeclarationStatus.APPROVED, auditRemark, redirectAttributes);
     }
 
     /**
-     * 审核驳回：更新申报状态并写入审核记录。
+     * 审核驳回：只允许待审核(status=0)的申报单。
      */
     @RequireRoles({RoleConstants.ADMIN, RoleConstants.AUDITOR})
-    @Transactional(rollbackFor = Exception.class)
     @GetMapping("/reject/{id}")
     public String reject(@PathVariable Long id,
                          @RequestParam(required = false) String auditRemark,
                          RedirectAttributes redirectAttributes) {
-        updateStatus(id, STATUS_REJECTED);
-        recordAudit(id, AuditResult.REJECTED, auditRemark);
-        redirectAttributes.addFlashAttribute("msg", "已驳回");
-        return "redirect:/declaration/list";
+        return auditAndRedirect(id, DeclarationStatus.REJECTED, auditRemark, redirectAttributes);
     }
 
     /**
      * 统一审核接口：result=1 通过，result=2 驳回，remark 为驳回原因。
+     * <p>审核状态机与审核记录写入统一由 {@code DeclarationServiceImpl.audit} 完成。</p>
      */
     @RequireRoles({RoleConstants.ADMIN, RoleConstants.AUDITOR})
-    @Transactional(rollbackFor = Exception.class)
     @GetMapping("/audit")
     public String audit(@RequestParam("id") Long id,
                         @RequestParam("result") int result,
                         @RequestParam(value = "remark", required = false) String remark,
                         RedirectAttributes redirectAttributes) {
-        if (result == STATUS_REJECTED) {
-            updateStatus(id, STATUS_REJECTED);
-            recordAudit(id, AuditResult.REJECTED, remark);
-            redirectAttributes.addFlashAttribute("msg", "已驳回");
-        } else {
-            updateStatus(id, STATUS_APPROVED);
-            recordAudit(id, AuditResult.PASSED, remark);
-            redirectAttributes.addFlashAttribute("msg", "审核通过");
-        }
+        int targetStatus = result == DeclarationStatus.REJECTED
+                ? DeclarationStatus.REJECTED : DeclarationStatus.APPROVED;
+        return auditAndRedirect(id, targetStatus, remark, redirectAttributes);
+    }
+
+    /**
+     * 调用 Service 状态机审核，并将结果以 flash 提示返回列表页（PRG 风格）。
+     */
+    private String auditAndRedirect(Long id, int targetStatus, String remark,
+                                    RedirectAttributes redirectAttributes) {
+        DeclarationAuditResult result = declarationService.audit(id, targetStatus, AUDITOR, remark);
+        redirectAttributes.addFlashAttribute("msg", result.getMessage());
         return "redirect:/declaration/list";
     }
 
@@ -314,44 +308,6 @@ public class DeclarationController {
 
     private int roleOf(User user) {
         return user == null || user.getRole() == null ? -1 : user.getRole();
-    }
-
-    /**
-     * 更新申报状态
-     */
-    private void updateStatus(Long id, int status) {
-        Declaration declaration = new Declaration();
-        declaration.setId(id);
-        declaration.setStatus(status);
-        declarationService.updateById(declaration);
-    }
-
-    /**
-     * 写入审核记录（审核人、审核时间、审核意见）
-     */
-    private void recordAudit(Long declarationId, int auditResult, String remark) {
-        LocalDateTime now = LocalDateTime.now();
-        AuditRecord record = new AuditRecord();
-        record.setDeclarationId(declarationId);
-        record.setAuditResult(auditResult);
-        record.setAuditor(AUDITOR);
-        record.setAuditRemark(StringUtils.hasText(remark) ? remark.trim()
-                : (auditResult == AuditResult.PASSED ? "同意" : "驳回"));
-        // 手动赋值时间戳与删除位，避免依赖自动填充
-        record.setAuditTime(now);
-        record.setCreateTime(now);
-        record.setUpdateTime(now);
-        record.setDeleted(0);
-        auditRecordService.save(record);
-    }
-
-    /** 审核结果常量 */
-    private static final class AuditResult {
-        private static final int PASSED = 1;
-        private static final int REJECTED = 2;
-
-        private AuditResult() {
-        }
     }
 
     /**
