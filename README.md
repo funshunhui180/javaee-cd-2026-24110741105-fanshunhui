@@ -100,14 +100,18 @@ stateDiagram-v2
 
 ## 界面截图与待补清单
 
-`docs/ui-preview/` 当前共有 **14 张**截图：登录页（`login-modern.png`）、管理员首页（`home-modern.png`、`home.png`）、管理员纳税人列表（`taxpayer-list.png`）、管理员申报列表（`declaration-list-modern.png`、`declaration-list.png`）、审核员申报列表（`auditor-list-modern.png`）、纳税人填写申报（`declaration-add-fixed.png`、`declaration-form-modern.png`）、驳回弹窗（`reject-dialog-modern.png`、`reject-dialog.png`）、越权 403（`403-modern.png`）、响应式布局（`mobile.png`、`tablet-cards.png`）。
+`docs/ui-preview/` 当前共有 **18 张**截图：
 
-**待补的真实截图（本轮未伪造图片，需在可运行环境补拍）**：
+- 原有 14 张：登录页（`login-modern.png`）、管理员首页（`home-modern.png`、`home.png`）、管理员纳税人列表（`taxpayer-list.png`）、管理员申报列表（`declaration-list-modern.png`、`declaration-list.png`）、审核员申报列表（`auditor-list-modern.png`）、纳税人填写申报（`declaration-add-fixed.png`、`declaration-form-modern.png`）、驳回弹窗（`reject-dialog-modern.png`、`reject-dialog.png`）、越权 403（`403-modern.png`）、响应式布局（`mobile.png`、`tablet-cards.png`）。
+- 2026-12-30 新增 4 张真实运行截图（覆盖管理员/审核员/纳税人登录后默认页面、审核状态与纳税人数据范围）：
+  - `屏幕截图 2026-12-30 174610.png`：管理员登录后默认页面（纳税人管理列表，4 条）；
+  - `屏幕截图 2026-12-30 174641.png`：审核员登录后默认页面（申报管理列表，全局数据，含审核通过/驳回入口）；
+  - `屏幕截图 2026-12-30 174718.png`：纳税人登录后默认页面（申报管理列表，数据范围仅本企业，共 3 条）；
+  - `屏幕截图 2026-12-30 174857.png`：审核员驳回申报单后的列表状态（“已驳回”提示，待审核/已通过/已驳回统计更新）。
 
-1. 纳税人（`user`）登录后的首页，需显示“数据范围：仅本企业”及本人统计；
-2. 审核员（`auditor`）登录后的首页，需显示全局待审核/已通过/已驳回统计且不显示纳税人总数；
-3. 申报单状态流转：提交后待审核 → 审核通过后的列表状态（并补驳回后的列表状态）；
-4. 审核记录留痕：`biz_audit_record` 表中对应申报单的审核记录；当前系统没有审核记录查询页面，需用数据库查询结果截图。
+**待补的真实截图**：
+
+1. 审核记录留痕：`biz_audit_record` 表中对应申报单的审核记录；当前系统没有审核记录查询页面，需用数据库查询结果截图。
 
 ## 运行与部署说明
 
