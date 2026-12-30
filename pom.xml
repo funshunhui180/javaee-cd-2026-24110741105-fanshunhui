@@ -50,6 +50,24 @@
             <version>1.3.2</version>
         </dependency>
 
+        <!-- Bean Validation（javax 体系）：@Valid/@Pattern 需要 Hibernate Validator 提供实现。
+             hibernate-validator 6.2.5 会传递 jakarta.validation-api（坐标为 jakarta、包名仍为 javax.validation），
+             这里排除之，改用 javax.validation:validation-api，保证依赖树不出现 jakarta 制品 -->
+        <dependency>
+            <groupId>org.hibernate.validator</groupId>
+            <artifactId>hibernate-validator</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>jakarta.validation</groupId>
+                    <artifactId>jakarta.validation-api</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>javax.validation</groupId>
+            <artifactId>validation-api</artifactId>
+        </dependency>
+
         <!-- Thymeleaf：版本由 Boot 2.7.18 统一管理（thymeleaf 3.0.15 + thymeleaf-spring5），不手写版本 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

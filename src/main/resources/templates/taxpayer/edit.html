@@ -24,6 +24,7 @@
             <div class="form-shell">
                 <form class="card form-card" th:action="@{/taxpayer/save}" th:object="${taxpayer}" method="post">
                     <input type="hidden" th:field="*{id}">
+                    <div th:if="${error}" class="alert alert-danger" role="alert" th:text="${error}">表单校验失败</div>
 
                     <div class="form-head">
                         <span class="form-head-icon">
@@ -48,7 +49,10 @@
                                 <div class="field">
                                     <label for="taxpayerIdentifyNo">纳税人识别号 <span class="req">*</span></label>
                                     <input class="input" type="text" id="taxpayerIdentifyNo"
-                                           th:field="*{taxpayerIdentifyNo}" required autocomplete="off">
+                                           th:field="*{taxpayerIdentifyNo}" required autocomplete="off"
+                                           pattern="\d{15}|[0-9A-Z]{18}" minlength="15" maxlength="18"
+                                           title="请输入15位数字或18位统一社会信用代码">
+                                    <span class="hint">15 位数字或 18 位统一社会信用代码（含大写字母）</span>
                                 </div>
                                 <div class="field">
                                     <label for="companyName">企业名称 <span class="req">*</span></label>

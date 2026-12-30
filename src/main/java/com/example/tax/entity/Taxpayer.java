@@ -8,6 +8,8 @@ import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
+import javax.validation.constraints.NotBlank;
+import javax.validation.constraints.Pattern;
 import java.time.LocalDateTime;
 
 @Data
@@ -18,8 +20,10 @@ public class Taxpayer {
     @TableId(type = IdType.AUTO)
     private Long id;
 
-    /** 纳税人识别号 -> taxpayer_code */
+    /** 纳税人识别号 -> taxpayer_code（15 位数字税号，或现有数据使用的 18 位统一社会信用代码） */
     @TableField("taxpayer_code")
+    @NotBlank(message = "纳税人识别号不能为空")
+    @Pattern(regexp = "\\d{15}|[0-9A-Z]{18}", message = "纳税人识别号必须为15位数字或18位统一社会信用代码")
     private String taxpayerIdentifyNo;
 
     /** 企业名称 -> taxpayer_name */

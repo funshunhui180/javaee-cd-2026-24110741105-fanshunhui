@@ -9,6 +9,7 @@ import com.example.tax.service.TaxpayerService;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.util.StringUtils;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -16,6 +17,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import javax.validation.Valid;
 
 /**
  * 纳税人档案管理。
@@ -81,8 +84,17 @@ public class TaxpayerController {
      * 新增 / 更新
      */
     @PostMapping("/save")
-    public String save(@ModelAttribute("taxpayer") Taxpayer taxpayer,
+    public String save(@Valid @ModelAttribute("taxpayer") Taxpayer taxpayer,
+                       BindingResult bindingResult,
+                       Model model,
                        RedirectAttributes redirectAttributes) {
+        if (bindingResult.hasErrors()) {
+            String error = bindingResult.getFieldError("taxpayerIdentifyNo") != null
+                    ? bindingResult.getFieldError("taxpayerIdentifyNo").getDefaultMessage()
+                    : "表单校验失败，请检查输入";
+            model.addAttribute("error", error);
+            return "taxpayer/edit";
+        }
         // 前端传中文字符串('正常')，转为数据库 tinyint(1=正常/0=停用)
         taxpayer.setStatus(parseRegistrationStatus(taxpayer.getRegistrationStatus()));
         if (taxpayer.getId() == null) {
